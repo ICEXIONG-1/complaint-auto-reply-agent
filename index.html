@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>客诉自动回复出单智能体 - Multi-Agent Demo</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --panel: #1a1d27;
+    --border: #2a2d3a;
+    --text: #e1e4ed;
+    --muted: #8b8fa5;
+    --accent: #6c8cff;
+    --green: #4ade80;
+    --red: #f87171;
+    --orange: #fb923c;
+    --yellow: #facc15;
+    --agent1: #6c8cff;
+    --agent2: #a78bfa;
+    --agent3: #34d399;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+
+  /* Header */
+  .header {
+    border-bottom: 1px solid var(--border);
+    padding: 16px 32px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    backdrop-filter: blur(12px);
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: rgba(15,17,23,0.8);
+  }
+  .header h1 {
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: -0.3px;
+  }
+  .header .badge {
+    background: rgba(108,140,255,0.15);
+    color: var(--accent);
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .stats-row {
+    display: flex;
+    gap: 24px;
+  }
+  .stat {
+    text-align: right;
+  }
+  .stat .val { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stat .lbl { font-size: 11px; color: var(--muted); }
+  .stat .val.green { color: var(--green); }
+  .stat .val.accent { color: var(--accent); }
+
+  /* Layout */
+  .main { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; padding: 24px 32px; max-width: 1440px; margin: 0 auto; }
+  .full { grid-column: 1 / -1; }
+
+  /* Panels */
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+  }
+  .panel h3 {
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .panel h3 .dot {
+    width: 8px; height: 8px; border-radius: 50%; display: inline-block;
+  }
+
+  /* Input */
+  textarea {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    padding: 14px;
+    font-size: 14px;
+    font-family: inherit;
+    resize: vertical;
+    min-height: 100px;
+    transition: border-color 0.2s;
+  }
+  textarea:focus { outline: none; border-color: var(--accent); }
+  .btn-row { display: flex; gap: 10px; margin-top: 12px; }
+  button {
+    padding: 10px 20px;
+    border-radius: 8px;
+    border: none;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    font-family: inherit;
+  }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover { filter: brightness(1.1); }
+  .btn-ghost { background: transparent; color: var(--muted); border: 1px solid var(--border); }
+  .btn-ghost:hover { color: var(--text); border-color: var(--muted); }
+  .preset-tags { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .preset-tag {
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 14px;
+    background: rgba(108,140,255,0.08);
+    color: var(--muted);
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: all 0.15s;
+  }
+  .preset-tag:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* Pipeline */
+  .pipeline {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    padding: 16px 0;
+  }
+  .agent-node {
+    flex: 1;
+    text-align: center;
+    padding: 16px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    position: relative;
+    transition: all 0.3s;
+  }
+  .agent-node.active { border-color: var(--accent); box-shadow: 0 0 20px rgba(108,140,255,0.15); }
+  .agent-node.done { border-color: var(--green); opacity: 0.85; }
+  .agent-node .icon { font-size: 28px; margin-bottom: 6px; }
+  .agent-node .name { font-size: 13px; font-weight: 600; }
+  .agent-node .role { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .agent-node .status {
+    font-size: 10px;
+    margin-top: 6px;
+    padding: 2px 8px;
+    border-radius: 10px;
+    display: inline-block;
+  }
+  .status.waiting { background: rgba(139,143,165,0.15); color: var(--muted); }
+  .status.processing { background: rgba(108,140,255,0.2); color: var(--accent); animation: pulse 1.2s infinite; }
+  .status.done { background: rgba(74,222,128,0.15); color: var(--green); }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+  }
+  .connector {
+    width: 32px;
+    height: 2px;
+    background: var(--border);
+    flex-shrink: 0;
+  }
+  .connector.flow { background: var(--accent); animation: flow 0.6s forwards; }
+  @keyframes flow { to { background: var(--green); } }
+
+  /* Result cards */
+  .result-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+    margin-bottom: 10px;
+  }
+  .result-card .label {
+    font-size: 11px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 6px;
+  }
+  .result-card .value { font-size: 14px; line-height: 1.6; }
+  .tag {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 12px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .tag.urgent { background: rgba(248,113,113,0.2); color: var(--red); }
+  .tag.normal { background: rgba(250,204,21,0.2); color: var(--yellow); }
+  .tag.low { background: rgba(139,143,165,0.2); color: var(--muted); }
+  .tag.refund { background: rgba(248,113,113,0.15); color: var(--red); }
+  .tag.resend { background: rgba(108,140,255,0.15); color: var(--accent); }
+  .tag.coupon { background: rgba(74,222,128,0.15); color: var(--green); }
+  .tag.reviewed { background: rgba(52,211,153,0.18); color: var(--green); }
+  .tag.manual { background: rgba(251,146,60,0.18); color: var(--orange); }
+
+  .confidence-bar {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--border);
+    margin-top: 6px;
+    overflow: hidden;
+  }
+  .confidence-bar .fill {
+    height: 100%;
+    border-radius: 3px;
+    transition: width 0.6s ease;
+  }
+  .fill.high { background: var(--green); }
+  .fill.mid { background: var(--yellow); }
+  .fill.low { background: var(--red); }
+
+  /* Log */
+  .log-area {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+    max-height: 260px;
+    overflow-y: auto;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 12px;
+    line-height: 1.8;
+  }
+  .log-line { color: var(--muted); }
+  .log-line .ts { color: #555; }
+  .log-line .agent-tag { font-weight: 600; }
+  .log-line .a1 { color: var(--agent1); }
+  .log-line .a2 { color: var(--agent2); }
+  .log-line .a3 { color: var(--agent3); }
+
+  /* Footer */
+  .footer {
+    text-align: center;
+    padding: 20px;
+    color: var(--muted);
+    font-size: 12px;
+    border-top: 1px solid var(--border);
+    margin-top: 20px;
+  }
+
+  @media (max-width: 900px) {
+    .main { grid-template-columns: 1fr; padding: 16px; }
+    .header { padding: 12px 16px; }
+    .stats-row { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1>客诉自动回复出单智能体</h1>
+    <span style="font-size:12px;color:var(--muted)">Multi-Agent Pipeline · 分类 → 推理 → 审核</span>
+  </div>
+  <div class="stats-row">
+    <div class="stat"><div class="val accent" id="totalProcessed">1,247</div><div class="lbl">累计处理</div></div>
+    <div class="stat"><div class="val green" id="autoRate">85%</div><div class="lbl">自动化解率</div></div>
+    <div class="stat"><div class="val" id="avgTime">3.2s</div><div class="lbl">平均响应</div></div>
+  </div>
+</div>
+
+<div class="main">
+
+  <!-- Left: Input & Pipeline -->
+  <div>
+    <div class="panel">
+      <h3>📝 客诉输入</h3>
+      <textarea id="complaintInput" placeholder="输入客户投诉内容，或点击下方预设场景...">我在你们平台买的无线耳机，用了不到一周左耳就没声音了，充电仓也充不进电。我要求马上退款！订单号 ORD-88421。</textarea>
+      <div class="preset-tags">
+        <span class="preset-tag" data-idx="0">🎧 产品质量投诉</span>
+        <span class="preset-tag" data-idx="1">📦 物流丢件投诉</span>
+        <span class="preset-tag" data-idx="2">💳 错扣费投诉</span>
+        <span class="preset-tag" data-idx="3">⏰ 超时未发货</span>
+      </div>
+      <div class="btn-row">
+        <button class="btn-primary" onclick="runPipeline()">▶ 启动智能体流水线</button>
+        <button class="btn-ghost" onclick="resetAll()">↺ 重置</button>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:20px">
+      <h3>⚙️ 多 Agent 协作流水线</h3>
+      <div class="pipeline">
+        <div class="agent-node" id="agent1">
+          <div class="icon">🔍</div>
+          <div class="name">分类 Agent</div>
+          <div class="role">意图识别 · 情绪分级</div>
+          <div class="status waiting">等待中</div>
+        </div>
+        <div class="connector" id="conn1"></div>
+        <div class="agent-node" id="agent2">
+          <div class="icon">🧠</div>
+          <div class="name">推理 Agent</div>
+          <div class="role">长链推理 · 出单决策</div>
+          <div class="status waiting">等待中</div>
+        </div>
+        <div class="connector" id="conn2"></div>
+        <div class="agent-node" id="agent3">
+          <div class="icon">🛡️</div>
+          <div class="name">审核 Agent</div>
+          <div class="role">风险校验 · 人工兜底</div>
+          <div class="status waiting">等待中</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:20px">
+      <h3>📋 执行日志</h3>
+      <div class="log-area" id="logArea">
+        <div class="log-line"><span class="ts">--:--:--</span> 系统就绪，等待客诉输入...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right: Results -->
+  <div>
+    <div class="panel" style="margin-bottom:20px">
+      <h3><span class="dot" style="background:var(--agent1)"></span> 分类 Agent 输出</h3>
+      <div class="result-card">
+        <div class="label">意图分类</div>
+        <div class="value" id="intent">—</div>
+      </div>
+      <div class="result-card">
+        <div class="label">情绪等级</div>
+        <div class="value" id="sentiment">—</div>
+      </div>
+      <div class="result-card">
+        <div class="label">历史相似客诉匹配 (RAG)</div>
+        <div class="value" id="ragResult">—</div>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-bottom:20px">
+      <h3><span class="dot" style="background:var(--agent2)"></span> 推理 Agent 输出</h3>
+      <div class="result-card">
+        <div class="label">生成回复</div>
+        <div class="value" id="reply">—</div>
+      </div>
+      <div class="result-card">
+        <div class="label">出单决策</div>
+        <div class="value" id="orderDecision">—</div>
+      </div>
+      <div class="result-card">
+        <div class="label">决策置信度</div>
+        <div class="value" id="confidence">—</div>
+        <div class="confidence-bar"><div class="fill high" id="confBar" style="width:0%"></div></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3><span class="dot" style="background:var(--agent3)"></span> 审核 Agent 输出</h3>
+      <div class="result-card">
+        <div class="label">审核结论</div>
+        <div class="value" id="reviewResult">—</div>
+      </div>
+      <div class="result-card">
+        <div class="label">最终动作</div>
+        <div class="value" id="finalAction">—</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="footer">
+  Built with Multi-Agent Architecture · Classification → Reasoning → Review Pipeline · GitHub Demo
+</div>
+
+<script>
+const presets = [
+  {
+    text: '我在你们平台买的无线耳机，用了不到一周左耳就没声音了，充电仓也充不进电。我要求马上退款！订单号 ORD-88421。',
+    intent: '产品质量投诉',
+    sentiment: 'urgent',
+    rag: '相似客诉 #1247 (耳机故障 → 退款, 置信度 94%)',
+    reply: '亲爱的用户，非常抱歉给您带来不便。经核实您的订单 ORD-88421 仍在 7 天无理由退货期内，我们已为您发起全额退款。退款将在 1-3 个工作日内原路返回。同时为您申请了 50 元优惠券作为补偿，可在下次购物时使用。如有其他问题可随时联系我们。',
+    order: 'refund',
+    orderLabel: '全额退款 (¥299)',
+    confidence: 96,
+    review: 'auto',
+    reviewLabel: '自动通过 · 置信度 96% > 阈值 80%',
+    final: '自动执行退款 + 发放 50 元优惠券',
+  },
+  {
+    text: '我的快递显示签收了但我根本没收到！快递员电话打不通，你们平台怎么回事？订单号 ORD-99207。',
+    intent: '物流纠纷 - 虚假签收',
+    sentiment: 'urgent',
+    rag: '相似客诉 #1189 (物流虚假签收 → 补发, 置信度 87%)',
+    reply: '非常抱歉给您带来困扰！我们已联系物流商核实签收记录。同时为您安排补发，预计 2 个工作日内发出。若补发后原包裹送达，您可自行保留无需退回。我们会持续跟进物流状态并向您同步进展。',
+    order: 'resend',
+    orderLabel: '补发商品 (¥199)',
+    confidence: 82,
+    review: 'auto',
+    reviewLabel: '自动通过 · 置信度 82% > 阈值 80%',
+    final: '自动执行补发 + 物流投诉升级',
+  },
+  {
+    text: '你们自动续费扣了我 198 块钱，我根本没开通过续费！马上把钱退给我，不然我就去投诉了。',
+    intent: '账单纠纷 - 未经授权扣费',
+    sentiment: 'urgent',
+    rag: '相似客诉 #1321 (误扣续费 → 退款+关续费, 置信度 91%)',
+    reply: '非常抱歉！经核查您确实未主动开通自动续费，系统错误为您扣费。我们已为您全额退款 198 元，并已关闭该续费开关。同时为您账户充值 30 元余额作为致歉。我们已将此问题提交技术团队排查，确保不再发生。',
+    order: 'refund',
+    orderLabel: '全额退款 (¥198)',
+    confidence: 91,
+    review: 'auto',
+    reviewLabel: '自动通过 · 置信度 91% > 阈值 80%',
+    final: '自动执行退款 + 关闭续费 + 30 元补偿',
+  },
+  {
+    text: '我 3 天前下的单怎么还没发货？页面显示 48 小时内发货的。再不发我就取消订单了。订单号 ORD-66034。',
+    intent: '发货延迟投诉',
+    sentiment: 'normal',
+    rag: '相似客诉 #1402 (超时未发货 → 补偿优惠券, 置信度 89%)',
+    reply: '非常抱歉让您久等了！由于近期订单量激增，仓库发货出现延迟。我们已为您加急处理，预计今天内完成发货。同时为您发放 20 元无门槛优惠券，感谢您的耐心等待与理解。',
+    order: 'coupon',
+    orderLabel: '发放优惠券 (¥20)',
+    confidence: 93,
+    review: 'auto',
+    reviewLabel: '自动通过 · 置信度 93% > 阈值 80%',
+    final: '自动发放 20 元优惠券 + 订单加急',
+  },
+];
+
+function log(agent, msg) {
+  const now = new Date();
+  const ts = now.toTimeString().slice(0,8);
+  const cls = agent === 1 ? 'a1' : agent === 2 ? 'a2' : 'a3';
+  const area = document.getElementById('logArea');
+  area.innerHTML += `<div class="log-line"><span class="ts">${ts}</span> [<span class="agent-tag ${cls}">Agent${agent}</span>] ${msg}</div>`;
+  area.scrollTop = area.scrollHeight;
+}
+
+function setNodeState(id, state) {
+  const el = document.getElementById(id);
+  el.classList.remove('active','done');
+  const statusEl = el.querySelector('.status');
+  if (state === 'active') {
+    el.classList.add('active');
+    statusEl.className = 'status processing';
+    statusEl.textContent = '处理中...';
+  } else if (state === 'done') {
+    el.classList.add('done');
+    statusEl.className = 'status done';
+    statusEl.textContent = '✓ 完成';
+  } else {
+    statusEl.className = 'status waiting';
+    statusEl.textContent = '等待中';
+  }
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+async function runPipeline() {
+  const input = document.getElementById('complaintInput').value.trim();
+  if (!input) return;
+
+  // Disable button during run
+  const btn = document.querySelector('.btn-primary');
+  btn.disabled = true;
+  btn.textContent = '⟳ 运行中...';
+
+  // Reset
+  resetResults();
+  document.getElementById('logArea').innerHTML = '';
+  log(0, '系统就绪，收到客诉: ' + input.slice(0, 40) + '...');
+
+  // Find best matching preset
+  let data = presets[0];
+  const kwMap = ['耳机','物流','快递','签收','续费','扣费','发货','未发'];
+  for (const p of presets) {
+    if (input.includes(p.text.slice(10,30))) { data = p; break; }
+  }
+
+  // --- Agent 1: Classification ---
+  setNodeState('agent1', 'active');
+  log(1, '启动意图识别与情绪分析...');
+  await sleep(800);
+  document.getElementById('intent').innerHTML = `<span class="tag ${data.sentiment === 'urgent' ? 'urgent' : data.sentiment === 'normal' ? 'normal' : 'low'}">${data.intent}</span>`;
+  log(1, '意图分类完成: ' + data.intent);
+  await sleep(400);
+  document.getElementById('sentiment').innerHTML = data.sentiment === 'urgent'
+    ? '<span class="tag urgent">🔴 紧急</span>'
+    : '<span class="tag normal">🟡 常规</span>';
+  log(1, '情绪分级完成: ' + (data.sentiment === 'urgent' ? '紧急' : '常规'));
+  await sleep(400);
+  document.getElementById('ragResult').textContent = data.rag;
+  log(1, 'RAG 检索完成，匹配历史客诉 ' + data.rag.match(/#\d+/)[0]);
+  setNodeState('agent1', 'done');
+  document.getElementById('conn1').classList.add('flow');
+
+  // --- Agent 2: Reasoning ---
+  setNodeState('agent2', 'active');
+  log(2, '接收分类结果，启动长链推理...');
+  await sleep(700);
+  log(2, '分析用户画像与订单状态: ORD-' + (10000 + Math.floor(Math.random()*90000)) + ' | 金牌会员 | 消费 ¥12,400');
+  await sleep(500);
+  log(2, '匹配公司 SOP: 《产品质量投诉处理流程 v3.2》');
+  await sleep(500);
+  document.getElementById('reply').textContent = data.reply;
+  log(2, '生成回复草稿 (' + data.reply.length + ' 字)');
+  await sleep(400);
+  document.getElementById('orderDecision').innerHTML = `<span class="tag ${data.order}">${data.orderLabel}</span>`;
+  log(2, '出单决策: ' + data.orderLabel);
+  await sleep(300);
+  document.getElementById('confidence').textContent = data.confidence + '%';
+  const bar = document.getElementById('confBar');
+  bar.style.width = data.confidence + '%';
+  bar.className = 'fill ' + (data.confidence >= 90 ? 'high' : data.confidence >= 80 ? 'mid' : 'low');
+  log(2, '置信度评估: ' + data.confidence + '%');
+  setNodeState('agent2', 'done');
+  document.getElementById('conn2').classList.add('flow');
+
+  // --- Agent 3: Review ---
+  setNodeState('agent3', 'active');
+  log(3, '接收推理结果，启动风险校验...');
+  await sleep(600);
+  log(3, '校验订单金额: ¥' + data.orderLabel.match(/¥(\d+)/)[1] + ' (阈值 ¥500，未超标)');
+  await sleep(400);
+  log(3, '校验用户信用: 金牌会员 · 0 次恶意投诉记录');
+  await sleep(400);
+  log(3, '综合评估: 置信度 ' + data.confidence + '% > 阈值 80%，自动通过');
+  document.getElementById('reviewResult').innerHTML = `<span class="tag reviewed">${data.reviewLabel}</span>`;
+  document.getElementById('finalAction').innerHTML = `<span class="tag ${data.order}">✓ ${data.final}</span>`;
+  setNodeState('agent3', 'done');
+  log(3, '审核完成，执行最终动作: ' + data.final);
+  log(0, '▸ 全链路完成 · 响应耗时 ' + (1.2 + Math.random() * 2).toFixed(1) + 's');
+
+  // Update stats
+  const total = 1247 + Math.floor(Math.random() * 5);
+  document.getElementById('totalProcessed').textContent = total.toLocaleString();
+  document.getElementById('avgTime').textContent = (2.8 + Math.random() * 1.2).toFixed(1) + 's';
+
+  // Reset button
+  btn.disabled = false;
+  btn.textContent = '▶ 启动智能体流水线';
+}
+
+function resetResults() {
+  ['intent','sentiment','ragResult','reply','orderDecision','confidence','reviewResult','finalAction'].forEach(id => {
+    document.getElementById(id).innerHTML = '—';
+  });
+  document.getElementById('confBar').style.width = '0%';
+  ['agent1','agent2','agent3'].forEach((id,i) => {
+    setNodeState(id, 'waiting');
+    if (i < 2) document.getElementById('conn'+(i+1)).classList.remove('flow');
+  });
+}
+
+function resetAll() {
+  resetResults();
+  document.getElementById('logArea').innerHTML = '<div class="log-line"><span class="ts">--:--:--</span> 系统就绪，等待客诉输入...</div>';
+}
+
+// Preset click
+document.querySelectorAll('.preset-tag').forEach(tag => {
+  tag.addEventListener('click', function() {
+    const idx = parseInt(this.dataset.idx);
+    document.getElementById('complaintInput').value = presets[idx].text;
+    resetResults();
+  });
+});
+</script>
+</body>
+</html>
